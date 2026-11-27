@@ -5,6 +5,11 @@ on:
   schedule:
         - cron: '40 23 * * *'  # UTC时间(北京时间次日7:40)
 
+# GitHub 会在仓库连续 60 天无活动后自动禁用定时任务（state=disabled_inactivity）。
+# 下面的 keepalive 步骤让每次运行都产生一次提交，持续刷新仓库活动时间。
+permissions:
+  contents: write
+
 jobs:
   sign:
     runs-on: ubuntu-latest
@@ -49,3 +54,16 @@ jobs:
       - name: Display Log
         run: |
           echo "$LOG_CONTENT"
+
+      # 保活：无论签到成功或失败都执行一次提交，刷新仓库活动，
+      # 防止 60 天后定时任务再次被自动禁用。GITHUB_TOKEN 的推送不会
+      # 再次触发本 workflow（本文件无 push 触发器），不会形成循环。
+      - name: Keepalive (prevent 60-day auto-disable)
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .last-run
+          git add .last-run
+          git diff --quiet --cached || git commit -m "chore: keepalive $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push origin HEAD:main
